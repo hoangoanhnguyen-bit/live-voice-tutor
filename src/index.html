@@ -1,22 +1,82 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Live Voice Tutor</title>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Short, live speaking practice in Mandarin Chinese, French, or Spanish.">
+  <meta name="theme-color" content="#f8f3ea">
+  <title>Live Voice Tutor</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
 <body>
-  <h1>Live Voice Tutor</h1>
-  <p>Try a short conversation in Mandarin Chinese.</p>
-  <button id="start">Start</button>
-  <button id="end" disabled>Stop</button>
-  <label><input id="no-mic" type="checkbox"> Type instead of using the microphone</label>
-  <p id="status" role="status"></p>
-  <audio id="sound" autoplay></audio>
-  <button id="play" hidden>Enable sound</button>
-  <div id="captions" aria-live="polite"></div>
-  <form id="typed" hidden>
-    <input id="line" aria-label="Your message" maxlength="500" required>
-    <button>Send</button>
-  </form>
+  <div class="shell">
+    <header class="masthead">
+      <a class="brand" href="/" aria-label="Live Voice Tutor home"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span> Live Voice Tutor</a>
+    </header>
+
+    <main>
+      <section id="setup" aria-labelledby="setup-title">
+        <div class="intro">
+          <h1 id="setup-title">Find your words.</h1>
+          <p>Practise a real conversation with a voice tutor in about three minutes.</p>
+        </div>
+        <div class="setup-grid">
+          <form id="settings" class="panel setup-form">
+            <h2>Set up your lesson</h2>
+            <div class="fields">
+              <label>Tutor <select id="language" name="language"></select></label>
+              <label>Level <select id="level" name="level"></select></label>
+              <label>Explanations in <select id="explanation" name="explanation"></select></label>
+              <label>Scene <select id="scene" name="scene"></select></label>
+            </div>
+            <label>Voice service <select id="provider" name="provider"><option value="openai">OpenAI</option></select></label>
+            <label id="passcode-field" hidden>Shared passcode <input id="passcode" name="passcode" type="password" maxlength="256" autocomplete="off"></label>
+            <label class="check"><input id="no-mic" type="checkbox"> Type instead of using the microphone</label>
+            <button id="start" class="primary" disabled>Start lesson</button>
+            <p id="setup-status" class="message" role="status"></p>
+          </form>
+          <aside class="scene-card" aria-label="Scene preview">
+            <p id="sample" class="speech" aria-hidden="true">你好！</p>
+            <div>
+              <h2 id="scene-title">Order a drink</h2>
+              <p id="scene-description">You’re at a café. Order something to drink and answer one follow-up question.</p>
+            </div>
+          </aside>
+        </div>
+        <p class="footnote">Voice is streamed live. The app keeps captions in this tab for your recap.</p>
+      </section>
+
+      <section id="conversation" class="panel lesson" aria-labelledby="lesson-title" hidden>
+        <div class="lesson-header">
+          <div>
+            <p id="lesson-meta" class="footnote"></p>
+            <h1 id="lesson-title" tabindex="-1">Chinese tutor</h1>
+          </div>
+          <button id="end" class="secondary">End</button>
+        </div>
+        <div class="status-row">
+          <p id="status" role="status">Connecting…</p>
+          <span id="timer" aria-label="Elapsed time">0:00</span>
+        </div>
+        <p id="session-message" class="message" role="status"></p>
+        <audio id="sound" autoplay></audio>
+        <button id="play" class="secondary" hidden>Enable sound</button>
+        <div id="captions" class="captions" aria-label="Conversation captions"></div>
+        <form id="typed" class="typed" hidden>
+          <label class="sr-only" for="line">Your message</label>
+          <input id="line" placeholder="Type a message" maxlength="500" required>
+          <button class="secondary">Send</button>
+        </form>
+      </section>
+
+      <section id="recap" class="panel lesson" aria-labelledby="recap-title" hidden>
+        <h1 id="recap-title" tabindex="-1">Lesson recap</h1>
+        <p id="recap-status" role="status"></p>
+        <div id="recap-content"></div>
+        <button id="again" class="primary">Start another lesson</button>
+      </section>
+    </main>
+  </div>
   <script type="module" src="/app.mjs"></script>
 </body>
 </html>

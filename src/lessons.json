@@ -1,0 +1,42 @@
+{
+  "languages": {
+    "zh": { "label": "Chinese", "name": "Mandarin Chinese (Simplified characters)", "sample": "你好！", "transcription": "zh", "greeting": "你好！今天想练习说中文吗？" },
+    "fr": { "label": "French", "name": "French", "sample": "Bonjour !", "transcription": "fr", "greeting": "Bonjour ! On pratique le français ensemble ?" },
+    "es": { "label": "Spanish", "name": "Spanish", "sample": "¡Hola!", "transcription": "es", "greeting": "¡Hola! ¿Practicamos español?" }
+  },
+  "levels": {
+    "starter": { "label": "Starting out", "guidance": "Use single words and very short sentences. Offer one simple model answer." },
+    "beginner": { "label": "Beginner", "guidance": "Use familiar phrases and simple choices. Offer examples when useful." },
+    "getting-by": { "label": "Getting by", "guidance": "Use everyday sentences and ask short follow-up questions." },
+    "comfortable": { "label": "Comfortable", "guidance": "Use natural phrasing and ask open follow-up questions." },
+    "advanced": { "label": "Advanced", "guidance": "Use natural idioms and finer shades of meaning without making the turns longer." }
+  },
+  "explanations": { "en": "English", "zh": "Mandarin Chinese", "fr": "French", "es": "Spanish" },
+  "scenes": {
+    "drink": {
+      "label": "Order a drink",
+      "description": "You’re at a café. Order something to drink and answer one follow-up question.",
+      "openers": { "zh": "你好！欢迎光临。你想喝点什么？", "fr": "Bonjour ! Qu’est-ce que vous voulez boire ?", "es": "¡Hola! ¿Qué te gustaría tomar?" }
+    },
+    "intro": {
+      "label": "Introduce yourself",
+      "description": "You’ve just met someone. Say your name and share one thing about yourself.",
+      "openers": { "zh": "你好！很高兴认识你。你叫什么名字？", "fr": "Salut ! Je suis ravi de te rencontrer. Comment tu t’appelles ?", "es": "¡Hola! Mucho gusto. ¿Cómo te llamas?" }
+    },
+    "directions": {
+      "label": "Ask for directions",
+      "description": "You’re in a new neighbourhood. Find your way to a nearby place.",
+      "openers": { "zh": "你好！你想去哪儿？", "fr": "Bonjour ! Où est-ce que vous voulez aller ?", "es": "¡Hola! ¿Adónde quieres ir?" }
+    },
+    "day": {
+      "label": "Talk about your day",
+      "description": "Catch up with someone and tell them one thing you did today.",
+      "openers": { "zh": "你好！你今天做了什么？", "fr": "Salut ! Qu’est-ce que tu as fait aujourd’hui ?", "es": "¡Hola! ¿Qué hiciste hoy?" }
+    },
+    "market": {
+      "label": "Shop at a market",
+      "description": "You’re at a market stall. Choose what you want and ask how much it costs.",
+      "openers": { "zh": "你好！我们有苹果和香蕉。你想买什么？", "fr": "Bonjour ! J’ai des pommes et des bananes. Qu’est-ce que vous voulez acheter ?", "es": "¡Hola! Tengo manzanas y plátanos. ¿Qué quieres comprar?" }
+    }
+  }
+}
