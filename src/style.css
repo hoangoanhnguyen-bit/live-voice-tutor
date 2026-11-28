@@ -83,3 +83,10 @@ button:disabled { opacity: .55; cursor: default; }
 #talk[aria-pressed="true"] { background: #97491d; }
 #status[data-state="tutor"], #status[data-state="you"] { color: #175745; }
 .caption .pinyin { font-size: .9rem; color: #476355; }
+#recap-status { margin-top: 1rem; line-height: 1.5; color: var(--muted); }
+#recap-status:empty { display: none; }
+#recap-content dl { padding: .3rem 0; }
+#recap-content dt { font-weight: 700; margin-top: .85rem; }
+#recap-content dd { margin: .25rem 0 0; color: var(--muted); }
+#recap-content h2 + p { margin-top: .45rem; line-height: 1.5; }
+#again { margin-top: 1.25rem; }

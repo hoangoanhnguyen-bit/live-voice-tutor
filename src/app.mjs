@@ -14,6 +14,7 @@ const speechStates = {
 let active;
 let options;
 let pinyinModule;
+let recapRequest;
 
 function selectOptions(name, entries, defaultKey) {
   const select = element(name);
@@ -57,6 +58,7 @@ function caption(session, { id, speaker, text, final }) {
   entry.message = final ? text.trim() || entry.message.trim() : entry.message + text;
   entry.words.textContent = entry.message;
   if (final) {
+    entry.final = true;
     element('caption-announcement').textContent = (speaker === 'you' ? 'You: ' : 'Tutor: ') + entry.message;
     if (session.selection.language === 'zh' && /\p{Script=Han}/u.test(entry.message)) {
       const phrase = entry.message;
@@ -95,18 +97,79 @@ function setTalking(held) {
   talk.textContent = session.held ? 'Recording your turn…' : 'Hold to speak';
 }
 
-function end(status = '') {
+function showSetup(status = '') {
+  element('setup').hidden = false;
+  element('conversation').hidden = true;
+  element('recap').hidden = true;
+  element('setup-status').textContent = status;
+  element('start').disabled = false;
+  element('start').focus();
+}
+
+async function showRecap(session, status) {
+  element('conversation').hidden = true;
+  element('recap').hidden = false;
+  element('recap-title').focus();
+  const message = element('recap-status');
+  const content = element('recap-content');
+  content.replaceChildren();
+  const entries = [...session.captions.values()]
+    .filter((entry) => entry.final && entry.message.trim())
+    .slice(-30)
+    .map(({ speaker, message }) => ({ speaker, text: message.trim().slice(0, 480) }));
+  if (!entries.length) {
+    message.textContent = status || 'There were no captions to recap.';
+    return;
+  }
+
+  const controller = new AbortController();
+  recapRequest = controller;
+  message.textContent = 'Making your recap…';
+  try {
+    const response = await fetch('/api/recap', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        language: session.selection.language,
+        explanation: session.selection.explanation,
+        captions: entries,
+      }),
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(22000)]),
+    });
+    const recap = await response.json();
+    if (!response.ok) throw new Error(recap.error);
+    if (controller.signal.aborted) return;
+    const list = document.createElement('dl');
+    for (const { phrase, meaning } of recap.phrases) {
+      const term = document.createElement('dt');
+      term.textContent = phrase;
+      term.lang = session.selection.language === 'zh' ? 'zh-Hans' : session.selection.language;
+      const definition = document.createElement('dd');
+      definition.textContent = meaning;
+      list.append(term, definition);
+    }
+    const next = document.createElement('h2');
+    next.textContent = 'Practise next';
+    const suggestion = document.createElement('p');
+    suggestion.textContent = recap.next;
+    content.append(list, next, suggestion);
+    message.textContent = status;
+  } catch (error) {
+    if (!controller.signal.aborted) message.textContent = error.message || 'The recap is unavailable.';
+  } finally {
+    if (recapRequest === controller) recapRequest = undefined;
+  }
+}
+
+function end(status = '', showSummary = true) {
   const session = active;
   active = undefined;
   clearInterval(session?.clock);
   session?.adapter.stop();
   captions.replaceChildren();
   element('caption-announcement').textContent = '';
-  element('setup').hidden = false;
-  element('conversation').hidden = true;
-  element('setup-status').textContent = status;
-  element('start').disabled = false;
-  element('start').focus();
+  if (session?.ready && showSummary) void showRecap(session, status);
+  else showSetup(status);
 }
 
 function send(text, shown = text) {
@@ -230,7 +293,15 @@ talk.onkeyup = (event) => {
   setTalking(false);
 };
 window.addEventListener('blur', () => setTalking(false));
-window.addEventListener('pagehide', () => { if (active) end(); });
+element('again').onclick = () => {
+  recapRequest?.abort();
+  element('recap-content').replaceChildren();
+  showSetup();
+};
+window.addEventListener('pagehide', () => {
+  recapRequest?.abort();
+  if (active) end('', false);
+});
 
 try {
   const response = await fetch('/lessons.json');
