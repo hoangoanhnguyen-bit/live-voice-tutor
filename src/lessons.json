@@ -1,8 +1,8 @@
 {
   "languages": {
-    "zh": { "label": "Chinese", "name": "Mandarin Chinese (Simplified characters)", "sample": "你好！", "transcription": "zh", "greeting": "你好！今天想练习说中文吗？" },
-    "fr": { "label": "French", "name": "French", "sample": "Bonjour !", "transcription": "fr", "greeting": "Bonjour ! On pratique le français ensemble ?" },
-    "es": { "label": "Spanish", "name": "Spanish", "sample": "¡Hola!", "transcription": "es", "greeting": "¡Hola! ¿Practicamos español?" }
+    "zh": { "label": "Chinese", "name": "Mandarin Chinese (Simplified characters)", "sample": "你好！" },
+    "fr": { "label": "French", "name": "French", "sample": "Bonjour !" },
+    "es": { "label": "Spanish", "name": "Spanish", "sample": "¡Hola!" }
   },
   "levels": {
     "starter": { "label": "Starting out", "guidance": "Use single words and very short sentences. Offer one simple model answer." },
