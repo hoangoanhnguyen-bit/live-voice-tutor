@@ -19,6 +19,7 @@ async function bundleBrowserModule(contents) {
 }
 
 let pinyin;
+let elevenLabs;
 export async function loadAssets() {
   const files = ['index.html', 'app.mjs', 'realtime.mjs', 'style.css', 'lessons.json', 'tutor.txt'];
   const assets = Object.fromEntries(await Promise.all(files.map(async (name) => [
@@ -26,6 +27,7 @@ export async function loadAssets() {
     await readFile(new URL(name, sourceRoot), 'utf8'),
   ])));
   pinyin ??= bundleBrowserModule("export { pinyin } from 'pinyin-pro';");
-  assets['/pinyin.mjs'] = await pinyin;
+  elevenLabs ??= bundleBrowserModule("export { elevenLabs } from './elevenlabs.mjs';");
+  [assets['/pinyin.mjs'], assets['/elevenlabs.mjs']] = await Promise.all([pinyin, elevenLabs]);
   return assets;
 }

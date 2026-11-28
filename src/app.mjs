@@ -179,7 +179,7 @@ function end(status = '', showSummary = true) {
   const session = active;
   active = undefined;
   clearInterval(session?.clock);
-  session?.adapter.stop();
+  session?.adapter?.stop();
   captions.replaceChildren();
   element('caption-announcement').textContent = '';
   if (session?.ready && showSummary) void showRecap(session, status);
@@ -225,21 +225,24 @@ element('settings').onsubmit = async (event) => {
   element('lesson-title').focus();
   refreshState(session);
 
-  session.adapter = realtime({
+  const callbacks = {
     provider: selection.provider,
     audio,
     onCaption: (entry) => caption(session, entry),
     onAudioBlocked: () => { if (active === session) element('play').hidden = false; },
-    onDisconnect: () => { if (active === session) end('The voice connection was lost.'); },
+    onDisconnect: (reason) => { if (active === session) end(reason || 'The voice connection was lost.'); },
     onError: (message) => { if (active === session) element('session-message').textContent = message; },
     onState(state) {
       if (active !== session) return;
       session.state = state;
       refreshState(session);
     },
-  });
+  };
 
   try {
+    const createAdapter = selection.provider === 'elevenlabs' ? (await import('/elevenlabs.mjs')).elevenLabs : realtime;
+    if (active !== session) return;
+    session.adapter = createAdapter(callbacks);
     await session.adapter.start(async (signal, sdp) => {
       const response = await fetch('/api/session', {
         method: 'POST',
@@ -337,7 +340,13 @@ try {
   if (!lessons.ok || !runtime.ok) throw new Error();
   options = await lessons.json();
   const configured = await runtime.json();
-  selectOptions('provider', { openai: 'OpenAI', inworld: 'Inworld' }, 'openai');
+  selectOptions('provider', { openai: 'OpenAI', inworld: 'Inworld', elevenlabs: 'ElevenLabs' }, 'openai');
+  element('provider').onchange = () => {
+    const elevenLabsSelected = element('provider').value === 'elevenlabs';
+    element('no-mic').disabled = elevenLabsSelected;
+    if (elevenLabsSelected) element('no-mic').checked = false;
+    element('mic-choice').textContent = elevenLabsSelected ? 'ElevenLabs needs microphone permission' : 'Type instead of using the microphone';
+  };
   const available = Object.values(configured.providers).some(Boolean);
   if (available) {
     const provider = element('provider');
@@ -357,6 +366,7 @@ try {
   element('language').onchange = scenePreview;
   element('scene').onchange = scenePreview;
   scenePreview();
+  element('provider').onchange();
   element('start').disabled = false;
 } catch {
   element('setup-status').textContent = 'The lesson choices could not load. Refresh to try again.';

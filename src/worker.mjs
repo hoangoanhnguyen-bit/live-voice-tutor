@@ -58,6 +58,7 @@ const contentTypes = {
   '/': 'text/html; charset=utf-8',
   '/app.mjs': 'text/javascript; charset=utf-8',
   '/realtime.mjs': 'text/javascript; charset=utf-8',
+  '/elevenlabs.mjs': 'text/javascript; charset=utf-8',
   '/pinyin.mjs': 'text/javascript; charset=utf-8',
   '/style.css': 'text/css; charset=utf-8',
   '/lessons.json': 'application/json; charset=utf-8',
@@ -84,7 +85,7 @@ function lessonFrom(body, choices, tutor) {
     'Scene: ' + scene.label + '. ' + scene.description,
     'For the first turn, greet and open with a question like: ' + scene.openers[body.language],
   ].join('\n\n');
-  return { language, explanation, sceneKey, scene, instructions };
+  return { sceneKey, instructions, opener: scene.openers[body.language], target: body.language };
 }
 
 async function openaiToken(env, lesson) {
@@ -169,6 +170,43 @@ async function inworldSession(env, lesson, sdp) {
   return { sdp: answer, scene: lesson.sceneKey };
 }
 
+const elevenLabsBase = 'https://api.elevenlabs.io/v1/convai';
+
+async function elevenLabsSession(env, lesson) {
+  if (!env.ELEVENLABS_API_KEY || !env.ELEVENLABS_AGENT_ID) {
+    return json({ error: 'ElevenLabs needs an API key and a private agent ID.' }, 503);
+  }
+  const id = encodeURIComponent(env.ELEVENLABS_AGENT_ID);
+  const headers = { 'xi-api-key': env.ELEVENLABS_API_KEY };
+  const config = await fetch(elevenLabsBase + '/agents/' + id, { headers, signal: AbortSignal.timeout(8000) });
+  if (!config.ok) return json({ error: 'ElevenLabs could not read the agent settings (' + config.status + ').' }, 502);
+  const { conversation_config: conversation, platform_settings: settings } = await config.json();
+  const privacy = settings?.privacy;
+  const duration = conversation?.conversation?.max_duration_seconds;
+  if (!settings?.auth?.enable_auth || privacy?.record_voice !== false || privacy?.retention_days !== 0 ||
+      !Number.isFinite(duration) || duration <= 0 || duration > lessonLimit / 1000) {
+    return json({ error: 'Set the ElevenLabs agent to private, turn off audio saving, set retention to 0 days, and limit calls to 600 seconds.' }, 503);
+  }
+  if (!/\{\{\s*tutor_prompt\s*\}\}/.test(conversation?.agent?.prompt?.prompt ?? '') ||
+      !/\{\{\s*opening_line\s*\}\}/.test(conversation?.agent?.first_message ?? '')) {
+    return json({ error: 'Add the tutor_prompt and opening_line variables to the ElevenLabs agent.' }, 503);
+  }
+  const response = await fetch(elevenLabsBase + '/conversation/token?agent_id=' + id, {
+    headers,
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) return json({ error: 'ElevenLabs could not start a session (' + response.status + ').' }, 502);
+  const { token } = await response.json();
+  if (typeof token !== 'string' || !token) return json({ error: 'ElevenLabs returned an incomplete session.' }, 502);
+  return { token, tutorPrompt: lesson.instructions, openingLine: lesson.opener, targetLanguage: lesson.target, scene: lesson.sceneKey };
+}
+
+const providers = {
+  openai: { configured: (env) => !!env.OPENAI_API_KEY, start: openaiToken },
+  inworld: { configured: (env) => !!env.INWORLD_API_KEY, start: inworldSession },
+  elevenlabs: { configured: (env) => !!(env.ELEVENLABS_API_KEY && env.ELEVENLABS_AGENT_ID), start: elevenLabsSession },
+};
+
 const recapModel = 'gpt-5.4-mini';
 const recapSchema = {
   type: 'object',
@@ -242,11 +280,11 @@ export function createWorker(assets) {
             'referrer-policy': 'no-referrer',
             'x-content-type-options': 'nosniff',
             'permissions-policy': 'microphone=(self), camera=(), geolocation=()',
-            'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.openai.com; media-src 'self' blob:; base-uri 'none'; form-action 'self'", },
+            'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.openai.com https://api.elevenlabs.io https://livekit.rtc.elevenlabs.io wss://livekit.rtc.elevenlabs.io https://*.livekit.cloud wss://*.livekit.cloud; worker-src 'self' blob:; media-src 'self' blob:; base-uri 'none'; form-action 'self'", },
         });
       }
       if (url.pathname === '/api/status' && request.method === 'GET') {
-        return json({ passcodeReady: Boolean(env.TUTOR_PASSCODE), providers: { openai: Boolean(env.OPENAI_API_KEY), inworld: Boolean(env.INWORLD_API_KEY) } });
+        return json({ passcodeReady: Boolean(env.TUTOR_PASSCODE), providers: Object.fromEntries(Object.entries(providers).map(([id, provider]) => [id, provider.configured(env)])) });
       }
       if (!['/api/session', '/api/recap'].includes(url.pathname) || request.method !== 'POST') {
         return new Response('Not found', { status: 404 });
@@ -270,11 +308,11 @@ export function createWorker(assets) {
         }
       }
       if (!await matchesCode(body.passcode, env.TUTOR_PASSCODE)) return json({ error: 'That passcode didn’t match.' }, 401);
-      if (!['openai', 'inworld'].includes(body.provider)) return json({ error: 'Choose an available voice service.' }, 400);
+      if (typeof body.provider !== 'string' || !Object.hasOwn(providers, body.provider)) return json({ error: 'Choose an available voice service.' }, 400);
       const lesson = lessonFrom(body, choices, assets['/tutor.txt']);
       if (!lesson) return json({ error: 'Check the tutor, level, explanation language and scene.' }, 400);
       try {
-        const result = body.provider === 'inworld' ? await inworldSession(env, lesson, body.sdp) : await openaiToken(env, lesson);
+        const result = await providers[body.provider].start(env, lesson, body.sdp);
         if (result instanceof Response) return result;
         if (!result.scene) return json(result);
         return json({ ...result, recapTicket: await recapTicket(env, body), maxDurationMs: lessonLimit });
