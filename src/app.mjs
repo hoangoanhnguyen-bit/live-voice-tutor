@@ -354,7 +354,9 @@ try {
       option.disabled = !configured.providers[option.value];
       if (option.disabled) option.textContent += ' · setup needed';
     }
-    provider.value = Object.keys(configured.providers).find((id) => configured.providers[id]);
+    provider.value = configured.providers.inworld
+      ? 'inworld'
+      : Object.keys(configured.providers).find((id) => configured.providers[id]);
   }
   if (!configured.passcodeReady || !available) {
     element('setup-status').textContent = 'Voice setup is pending. The site owner needs to add a voice service key and shared passcode.';
