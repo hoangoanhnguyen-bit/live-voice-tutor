@@ -4,7 +4,7 @@ Practise a short everyday conversation with a voice tutor in Mandarin Chinese, F
 
 ## Run it on your Mac
 
-Use Node.js 22 or later. If you are setting up a new checkout, run `cp .env.example .env.local`. Edit `.env.local` in a text editor and enter values after the equals signs. Then run:
+Use Node.js 22 or later. If you are setting up a new checkout, run `cp .env.example .env.local`. Edit `.env.local` in a text editor and enter values after the equals signs. Run these commands.
 
 ```sh
 npm ci
@@ -31,8 +31,8 @@ The Site checks the passcode before issuing a session. Audio travels directly be
 
 ## Set up the optional ElevenLabs track
 
-1. In ElevenAgents, open a private agent and enable authentication. In the Agent tab select **Realtime** voice mode and **Eleven Realtime v1 Mini**. The Realtime option depends on account availability. [Realtime models](https://elevenlabs.io/docs/eleven-agents/customization/realtime-models), [Agent authentication](https://elevenlabs.io/docs/eleven-agents/customization/authentication)
-2. Set the system prompt to `{{tutor_prompt}}` and the first message to `{{opening_line}}`. Add Mandarin Chinese, French, and Spanish under the agent’s languages and enable the language override. Enable the client events `user_transcript`, `agent_response`, and `vad_score`. [Dynamic variables](https://elevenlabs.io/docs/eleven-agents/customization/personalization/dynamic-variables), [Client events](https://elevenlabs.io/docs/eleven-agents/customization/events/client-events)
+1. In ElevenAgents, open a private agent and enable authentication. In the Agent tab select **Realtime** voice mode and **Eleven Realtime v1 Mini**. If your account has Custom mode, choose Eleven v4 Turbo for low-latency voice. The app was verified with that configuration. [Realtime models](https://elevenlabs.io/docs/eleven-agents/customization/realtime-models), [Agent authentication](https://elevenlabs.io/docs/eleven-agents/customization/authentication)
+2. Set the system prompt to `{{tutor_prompt}}` and the first message to `{{opening_line}}`. Add Mandarin Chinese, French, and Spanish under the agent’s languages and enable the language override. Turn on **Text input** under Widget settings and enable the client events `user_transcript`, `agent_response`, `agent_chat_response_part`, and `vad_score`. [Dynamic variables](https://elevenlabs.io/docs/eleven-agents/customization/personalization/dynamic-variables), [Client events](https://elevenlabs.io/docs/eleven-agents/customization/events/client-events)
 3. In Advanced settings, turn off audio saving, set data retention to 0 days, and set the maximum conversation duration to 600 seconds. Publish the agent, then add its ID and key. The app checks those privacy and call settings before opening a voice session. [Audio saving](https://elevenlabs.io/docs/eleven-agents/customization/privacy/audio-saving), [Data retention](https://elevenlabs.io/docs/eleven-agents/customization/privacy/retention)
 
 ElevenLabs needs microphone permission when the browser starts a voice session. You can use **Hold-to-talk** to keep it muted between turns and send typed lines during the lesson.

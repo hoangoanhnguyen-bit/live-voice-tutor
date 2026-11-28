@@ -190,6 +190,12 @@ async function elevenLabsSession(env, lesson) {
       !/\{\{\s*opening_line\s*\}\}/.test(conversation?.agent?.first_message ?? '')) {
     return json({ error: 'Add the tutor_prompt and opening_line variables to the ElevenLabs agent.' }, 503);
   }
+  const events = conversation.conversation.client_events ?? [];
+  const requiredEvents = ['user_transcript', 'agent_response', 'agent_chat_response_part'];
+  if (!settings.widget?.text_input_enabled || !settings.overrides?.conversation_config_override?.agent?.language ||
+      !requiredEvents.every((event) => events.includes(event))) {
+    return json({ error: 'Enable text input, the language override, and transcript events on the ElevenLabs agent.' }, 503);
+  }
   const response = await fetch(elevenLabsBase + '/conversation/token?agent_id=' + id, {
     headers,
     signal: AbortSignal.timeout(8000),
