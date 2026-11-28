@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Voice Tutor</title>
+<body>
+  <h1>Live Voice Tutor</h1>
+  <p>Try a short conversation in Mandarin Chinese.</p>
+  <button id="start">Start</button>
+  <button id="end" disabled>Stop</button>
+  <label><input id="no-mic" type="checkbox"> Type instead of using the microphone</label>
+  <p id="status" role="status"></p>
+  <audio id="sound" autoplay></audio>
+  <button id="play" hidden>Enable sound</button>
+  <div id="captions" aria-live="polite"></div>
+  <form id="typed" hidden>
+    <input id="line" aria-label="Your message" maxlength="500" required>
+    <button>Send</button>
+  </form>
+  <script type="module" src="/app.mjs"></script>
+</body>
+</html>
