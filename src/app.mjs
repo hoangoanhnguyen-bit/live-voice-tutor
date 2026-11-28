@@ -3,8 +3,17 @@ import { realtime } from './realtime.mjs';
 const element = (id) => document.getElementById(id);
 const audio = element('sound');
 const captions = element('captions');
-let tutor;
+const holdToTalk = element('hold-to-talk');
+const talk = element('talk');
+const speechStates = {
+  connecting: 'Connecting…',
+  thinking: 'Tutor is thinking…',
+  tutor: 'Tutor is speaking',
+  you: 'You’re speaking',
+};
+let active;
 let options;
+let pinyinModule;
 
 function selectOptions(name, entries, defaultKey) {
   const select = element(name);
@@ -22,67 +31,161 @@ function scenePreview() {
   element('scene-description').textContent = scene?.description || 'Your tutor will pick a short everyday scene.';
 }
 
-function line(speaker, message) {
-  const caption = document.createElement('div');
-  caption.className = 'caption' + (speaker === 'You' ? ' you' : '');
-  const author = document.createElement('strong');
-  author.textContent = speaker;
-  const text = document.createElement('p');
-  text.textContent = message;
-  caption.append(author, text);
-  captions.append(caption);
+function refreshState(session) {
+  const status = element('status');
+  const ready = session.mic ? (holdToTalk.checked ? 'Hold the button to speak' : 'Your turn · microphone on') : 'Your turn · type a message';
+  const text = speechStates[session.state] || ready;
+  if (status.textContent !== text) status.textContent = text;
+  status.dataset.state = session.state;
+}
+
+function caption(session, { id, speaker, text, final }) {
+  if (active !== session) return;
+  let entry = session.captions.get(id);
+  if (!entry) {
+    const bubble = document.createElement('div');
+    bubble.className = 'caption' + (speaker === 'you' ? ' you' : '');
+    const author = document.createElement('strong');
+    author.textContent = speaker === 'you' ? 'You' : 'Tutor';
+    const words = document.createElement('p');
+    bubble.append(author, words);
+    captions.append(bubble);
+    entry = { speaker, message: '', bubble, words };
+    session.captions.set(id, entry);
+  }
+
+  entry.message = final ? text.trim() || entry.message.trim() : entry.message + text;
+  entry.words.textContent = entry.message;
+  if (final) {
+    element('caption-announcement').textContent = (speaker === 'you' ? 'You: ' : 'Tutor: ') + entry.message;
+    if (session.selection.language === 'zh' && /\p{Script=Han}/u.test(entry.message)) {
+      const phrase = entry.message;
+      pinyinModule ??= import('/pinyin.mjs');
+      pinyinModule.then(({ pinyin }) => {
+        if (active !== session || entry.message !== phrase) return;
+        let annotation = entry.bubble.querySelector('.pinyin');
+        if (!annotation) {
+          annotation = document.createElement('p');
+          annotation.className = 'pinyin';
+          annotation.lang = 'zh-Latn';
+          entry.bubble.append(annotation);
+        }
+        annotation.textContent = pinyin(phrase, { nonZh: 'removed' });
+        captions.scrollTop = captions.scrollHeight;
+      }).catch(() => {});
+    }
+  }
   captions.scrollTop = captions.scrollHeight;
 }
 
+function tick() {
+  const session = active;
+  if (!session?.startedAt) return;
+  const elapsed = Math.floor((Date.now() - session.startedAt) / 1000);
+  const count = Math.floor(elapsed / 60) + ':' + String(elapsed % 60).padStart(2, '0');
+  if (element('timer').textContent !== count) element('timer').textContent = count;
+}
+
+function setTalking(held) {
+  const session = active;
+  if (!session?.ready || !session.mic) return;
+  session.held = holdToTalk.checked && held;
+  session.adapter.setMuted(holdToTalk.checked && !session.held);
+  talk.setAttribute('aria-pressed', String(session.held));
+  talk.textContent = session.held ? 'Recording your turn…' : 'Hold to speak';
+}
+
 function end(status = '') {
-  tutor?.stop();
-  tutor = undefined;
+  const session = active;
+  active = undefined;
+  clearInterval(session?.clock);
+  session?.adapter.stop();
+  captions.replaceChildren();
+  element('caption-announcement').textContent = '';
   element('setup').hidden = false;
   element('conversation').hidden = true;
   element('setup-status').textContent = status;
   element('start').disabled = false;
-  element('typed').hidden = true;
-  element('play').hidden = true;
   element('start').focus();
+}
+
+function send(text, shown = text) {
+  const session = active;
+  if (!session?.ready) return false;
+  try {
+    session.adapter.sendLine(text);
+    if (shown) caption(session, { id: crypto.randomUUID(), speaker: 'you', text: shown, final: true });
+    element('session-message').textContent = '';
+    return true;
+  } catch (error) {
+    element('session-message').textContent = error.message;
+    return false;
+  }
 }
 
 element('settings').onsubmit = async (event) => {
   event.preventDefault();
-  element('start').disabled = true;
-  element('setup-status').textContent = 'Connecting…';
-  captions.replaceChildren();
+  if (active) return;
   const selection = Object.fromEntries(new FormData(event.currentTarget));
+  const session = { selection, mic: !element('no-mic').checked, captions: new Map(), state: 'connecting' };
+  active = session;
+  element('start').disabled = true;
+  element('setup').hidden = true;
+  element('conversation').hidden = false;
+  element('timer').textContent = '0:00';
+  element('session-message').textContent = '';
+  element('setup-status').textContent = '';
+  element('play').hidden = true;
+  element('typed').hidden = true;
+  element('voice-controls').hidden = true;
+  element('mic-controls').hidden = true;
+  element('lesson-title').textContent = options.languages[selection.language].label + ' tutor';
+  element('lesson-meta').textContent = options.levels[selection.level].label;
+  element('lesson-title').focus();
+  refreshState(session);
+
+  session.adapter = realtime({
+    audio,
+    onCaption: (entry) => caption(session, entry),
+    onAudioBlocked: () => { if (active === session) element('play').hidden = false; },
+    onDisconnect: () => { if (active === session) end('The voice connection was lost.'); },
+    onError: (message) => { if (active === session) element('session-message').textContent = message; },
+    onState(state) {
+      if (active !== session) return;
+      session.state = state;
+      refreshState(session);
+    },
+  });
+
   try {
-    const response = await fetch('/api/session', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(selection),
-    });
-    const credentials = await response.json();
-    if (!response.ok) throw new Error(credentials.error);
-    element('setup').hidden = true;
-    element('conversation').hidden = false;
-    element('status').textContent = 'Connecting…';
-    element('lesson-title').textContent = options.languages[selection.language].label + ' tutor';
-    element('lesson-meta').textContent = options.scenes[credentials.scene].label + ' · ' + options.levels[selection.level].label;
-    element('lesson-title').focus();
-    tutor = realtime({
-      audio,
-      onEvent(event) {
-        if (event.type === 'response.output_audio_transcript.done' && event.transcript) line('Tutor', event.transcript);
-        if (event.type === 'conversation.item.input_audio_transcription.completed' && event.transcript) line('You', event.transcript);
-        if (event.type === 'error') element('session-message').textContent = 'The voice service reported an error.';
-      },
-      onAudioBlocked: () => { element('play').hidden = false; },
-      onDisconnect: () => end('The connection was lost.'),
-      onStatus: () => { element('status').textContent = 'Connected'; },
-    });
-    await tutor.start(credentials, { mic: !element('no-mic').checked });
+    await session.adapter.start(async (signal) => {
+      const response = await fetch('/api/session', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(selection),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(16000)]),
+      });
+      const credentials = await response.json();
+      if (!response.ok) throw new Error(credentials.error);
+      if (active === session) {
+        element('lesson-meta').textContent = options.scenes[credentials.scene].label + ' · ' + options.levels[selection.level].label;
+      }
+      return credentials;
+    }, { mic: session.mic, muted: holdToTalk.checked });
+    if (active !== session) return;
+    session.ready = true;
+    session.startedAt = Date.now();
+    session.clock = setInterval(tick, 300);
     element('typed').hidden = false;
+    element('voice-controls').hidden = false;
+    element('mic-controls').hidden = !session.mic;
+    talk.hidden = !holdToTalk.checked;
+    setTalking(false);
   } catch (error) {
-    end(error.message || 'The session could not start.');
+    if (active === session) end(error.message || 'The lesson could not start.');
   }
 };
+
 element('end').onclick = () => end();
 element('play').onclick = async () => {
   try {
@@ -96,12 +199,38 @@ element('typed').onsubmit = (event) => {
   event.preventDefault();
   const input = element('line');
   const message = input.value.trim();
-  if (!message) return;
-  tutor.sendLine(message);
-  line('You', message);
-  input.value = '';
+  if (message && send(message)) input.value = '';
 };
-window.addEventListener('pagehide', () => tutor?.stop());
+element('voice-controls').onclick = (event) => {
+  const button = event.target.closest('button[data-line]');
+  if (button) send(button.dataset.line, button.textContent);
+};
+
+holdToTalk.onchange = () => {
+  talk.hidden = !holdToTalk.checked;
+  setTalking(false);
+  if (active) refreshState(active);
+};
+talk.onpointerdown = (event) => {
+  if (!event.isPrimary || event.button !== 0) return;
+  talk.setPointerCapture(event.pointerId);
+  setTalking(true);
+};
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) {
+  talk.addEventListener(type, () => setTalking(false));
+}
+talk.onkeydown = (event) => {
+  if (![' ', 'Enter'].includes(event.key)) return;
+  event.preventDefault();
+  if (!event.repeat) setTalking(true);
+};
+talk.onkeyup = (event) => {
+  if (![' ', 'Enter'].includes(event.key)) return;
+  event.preventDefault();
+  setTalking(false);
+};
+window.addEventListener('blur', () => setTalking(false));
+window.addEventListener('pagehide', () => { if (active) end(); });
 
 try {
   const response = await fetch('/lessons.json');

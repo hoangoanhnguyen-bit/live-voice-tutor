@@ -76,3 +76,10 @@ button:disabled { opacity: .55; cursor: default; }
 @media (max-width: 23rem) {
   .fields { grid-template-columns: 1fr; }
 }
+.voice-controls { display: flex; flex-wrap: wrap; gap: .45rem; }
+.voice-controls button { flex: 1 0 auto; font-size: .9rem; padding-inline: .65rem; }
+.mic-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .65rem; margin-top: .75rem; }
+#talk { min-width: 9rem; touch-action: none; user-select: none; }
+#talk[aria-pressed="true"] { background: #97491d; }
+#status[data-state="tutor"], #status[data-state="you"] { color: #175745; }
+.caption .pinyin { font-size: .9rem; color: #476355; }

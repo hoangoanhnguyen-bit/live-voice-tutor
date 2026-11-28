@@ -62,6 +62,17 @@
         <audio id="sound" autoplay></audio>
         <button id="play" class="secondary" hidden>Enable sound</button>
         <div id="captions" class="captions" aria-label="Conversation captions"></div>
+        <p id="caption-announcement" class="sr-only" aria-live="polite"></p>
+        <div id="voice-controls" class="voice-controls" aria-label="Tutor controls" hidden>
+          <button class="secondary" data-line="Please speak more slowly.">Slower</button>
+          <button class="secondary" data-line="Please make this easier.">Easier</button>
+          <button class="secondary" data-line="Please make this harder.">Harder</button>
+          <button class="secondary" data-line="Please say that again.">Say it again</button>
+        </div>
+        <div id="mic-controls" class="mic-controls" hidden>
+          <label class="check"><input id="hold-to-talk" type="checkbox" role="switch"> Hold-to-talk</label>
+          <button id="talk" class="primary" aria-pressed="false" hidden>Hold to speak</button>
+        </div>
         <form id="typed" class="typed" hidden>
           <label class="sr-only" for="line">Your message</label>
           <input id="line" placeholder="Type a message" maxlength="500" required>

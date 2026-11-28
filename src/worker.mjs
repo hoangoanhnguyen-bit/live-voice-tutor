@@ -3,6 +3,7 @@ const contentTypes = {
   '/': 'text/html; charset=utf-8',
   '/app.mjs': 'text/javascript; charset=utf-8',
   '/realtime.mjs': 'text/javascript; charset=utf-8',
+  '/pinyin.mjs': 'text/javascript; charset=utf-8',
   '/style.css': 'text/css; charset=utf-8',
   '/lessons.json': 'application/json; charset=utf-8',
 };
@@ -50,7 +51,7 @@ async function openaiToken(env, lesson) {
         max_output_tokens: 512,
         audio: {
           input: {
-            transcription: { model: 'gpt-realtime-whisper', language: lesson.language.transcription },
+            transcription: { model: 'gpt-realtime-whisper', delay: 'low' },
             turn_detection: { type: 'server_vad', silence_duration_ms: 650 },
           },
           output: { voice: 'marin' },
