@@ -61,6 +61,7 @@ export function realtime({ provider, audio, onCaption, onState, onError, onAudio
   }
 
   function onEvent(event) {
+    if (typeof event?.type !== 'string') return;
     const transcript = serverSignaling && event.type.startsWith('response.')
       ? inworldTextEvents.get(event.type)
       : transcriptEvents.get(event.type);
@@ -133,7 +134,7 @@ export function realtime({ provider, audio, onCaption, onState, onError, onAudio
           track.enabled = !muted;
           peer.addTrack(track, stream);
         } else {
-          peer.addTransceiver('audio', { direction: 'recvonly' });
+          peer.addTransceiver('audio', { direction: serverSignaling ? 'sendrecv' : 'recvonly' });
         }
 
         peer.ontrack = (event) => {
@@ -168,9 +169,12 @@ export function realtime({ provider, audio, onCaption, onState, onError, onAudio
         const offer = await peer.createOffer();
         await peer.setLocalDescription(offer);
         let answer;
+        let openingLine;
         if (serverSignaling) {
           await waitForIce(peer, controller.signal);
-          answer = (await getCredentials(controller.signal, peer.localDescription.sdp)).sdp;
+          const negotiated = await getCredentials(controller.signal, peer.localDescription.sdp);
+          answer = negotiated.sdp;
+          openingLine = negotiated.openingLine;
         } else {
           const response = await fetch(credentials.url, {
             method: 'POST',
@@ -184,7 +188,13 @@ export function realtime({ provider, audio, onCaption, onState, onError, onAudio
         await peer.setRemoteDescription({ type: 'answer', sdp: answer });
         await connected;
         if (stopped) throw new Error('Session ended.');
-        respond();
+        if (serverSignaling) {
+          responding = true;
+          onState('thinking');
+          send({ type: 'response.speak', text: openingLine });
+        } else {
+          respond();
+        }
       } catch (error) {
         stop();
         if (error.name === 'NotAllowedError') throw new Error('Microphone access was denied. Allow it or type instead.');

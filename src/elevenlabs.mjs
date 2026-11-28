@@ -6,7 +6,7 @@ export function elevenLabs({ onCaption, onState, onError, onDisconnect }) {
   let stopped = false;
   let tutorSpeaking = false;
   let quietTimer;
-  const recentlyTyped = new Set();
+  const recentlyTyped = new Map();
 
   function stop() {
     stopped = true;
@@ -50,7 +50,11 @@ export function elevenLabs({ onCaption, onState, onError, onDisconnect }) {
           },
           onMessage: ({ role, message, event_id: eventId, response_id: responseId }) => {
             if (stopped || !message) return;
-            if (role === 'user' && recentlyTyped.delete(message)) return;
+            if (role === 'user') {
+              const typedAt = recentlyTyped.get(message);
+              recentlyTyped.delete(message);
+              if (typedAt && performance.now() - typedAt < 1600) return;
+            }
             onCaption({
               id: role + '-' + (responseId ?? eventId),
               speaker: role === 'user' ? 'you' : 'tutor',
@@ -72,7 +76,7 @@ export function elevenLabs({ onCaption, onState, onError, onDisconnect }) {
     sendLine(text) {
       if (!conversation || stopped) throw new Error('The voice connection is closed.');
       if (recentlyTyped.size >= 15) recentlyTyped.clear();
-      recentlyTyped.add(text);
+      recentlyTyped.set(text, performance.now());
       conversation.sendUserMessage(text);
       onState('thinking');
     },

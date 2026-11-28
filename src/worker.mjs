@@ -145,7 +145,6 @@ async function inworldSession(env, lesson, sdp) {
       sdp,
       session: {
         type: 'realtime',
-        model: 'google-ai-studio/gemini-2.5-flash',
         instructions: lesson.instructions,
         output_modalities: ['audio', 'text'],
         max_output_tokens: 256,
@@ -167,7 +166,7 @@ async function inworldSession(env, lesson, sdp) {
   if (!response.ok) return json({ error: 'Inworld could not start a session (' + response.status + ').' }, 502);
   const { sdp: answer } = await response.json();
   if (typeof answer !== 'string' || !answer.startsWith('v=0')) return json({ error: 'Inworld returned an incomplete session.' }, 502);
-  return { sdp: answer, scene: lesson.sceneKey };
+  return { sdp: answer, openingLine: lesson.opener, scene: lesson.sceneKey };
 }
 
 const elevenLabsBase = 'https://api.elevenlabs.io/v1/convai';
