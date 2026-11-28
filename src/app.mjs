@@ -226,6 +226,7 @@ element('settings').onsubmit = async (event) => {
   refreshState(session);
 
   session.adapter = realtime({
+    provider: selection.provider,
     audio,
     onCaption: (entry) => caption(session, entry),
     onAudioBlocked: () => { if (active === session) element('play').hidden = false; },
@@ -239,15 +240,16 @@ element('settings').onsubmit = async (event) => {
   });
 
   try {
-    await session.adapter.start(async (signal) => {
+    await session.adapter.start(async (signal, sdp) => {
       const response = await fetch('/api/session', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...selection, passcode }),
+        body: JSON.stringify({ ...selection, passcode, sdp }),
         signal: AbortSignal.any([signal, AbortSignal.timeout(16000)]),
       });
       const credentials = await response.json();
       if (!response.ok) throw new Error(credentials.error);
+      if (!credentials.scene) return credentials;
       session.recapTicket = credentials.recapTicket;
       session.duration = credentials.maxDurationMs;
       if (active === session) {
@@ -335,8 +337,18 @@ try {
   if (!lessons.ok || !runtime.ok) throw new Error();
   options = await lessons.json();
   const configured = await runtime.json();
-  if (!configured.passcodeReady || !configured.providers.openai) {
-    element('setup-status').textContent = 'Voice setup is pending. The site owner needs to add the OpenAI key and shared passcode.';
+  selectOptions('provider', { openai: 'OpenAI', inworld: 'Inworld' }, 'openai');
+  const available = Object.values(configured.providers).some(Boolean);
+  if (available) {
+    const provider = element('provider');
+    for (const option of provider.options) {
+      option.disabled = !configured.providers[option.value];
+      if (option.disabled) option.textContent += ' · setup needed';
+    }
+    provider.value = Object.keys(configured.providers).find((id) => configured.providers[id]);
+  }
+  if (!configured.passcodeReady || !available) {
+    element('setup-status').textContent = 'Voice setup is pending. The site owner needs to add a voice service key and shared passcode.';
   }
   selectOptions('language', options.languages, 'zh');
   selectOptions('level', options.levels, 'starter');

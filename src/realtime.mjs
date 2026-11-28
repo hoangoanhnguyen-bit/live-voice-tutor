@@ -7,7 +7,30 @@ const transcriptEvents = new Map([
   ['conversation.item.input_audio_transcription.completed', ['you', true, 'transcript']],
 ]);
 
-export function realtime({ audio, onCaption, onState, onError, onAudioBlocked, onDisconnect }) {
+const inworldTextEvents = new Map([
+  ['response.output_text.delta', ['tutor', false, 'delta']],
+  ['response.output_text.done', ['tutor', true, 'text']],
+]);
+
+function waitForIce(peer, signal) {
+  if (peer.iceGatheringState === 'complete' || signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    function finish() {
+      clearTimeout(timeout);
+      peer.removeEventListener('icegatheringstatechange', changed);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    }
+    function changed() {
+      if (peer.iceGatheringState === 'complete') finish();
+    }
+    const timeout = setTimeout(finish, 1200);
+    peer.addEventListener('icegatheringstatechange', changed);
+    signal.addEventListener('abort', finish, { once: true });
+  });
+}
+
+export function realtime({ provider, audio, onCaption, onState, onError, onAudioBlocked, onDisconnect }) {
   const controller = new AbortController();
   const pending = [];
   let peer;
@@ -17,6 +40,7 @@ export function realtime({ audio, onCaption, onState, onError, onAudioBlocked, o
   let responding = false;
   let playing = false;
   let disconnectTimer;
+  const serverSignaling = provider === 'inworld';
 
   function send(event) {
     if (channel?.readyState !== 'open') throw new Error('The voice connection is closed.');
@@ -37,7 +61,9 @@ export function realtime({ audio, onCaption, onState, onError, onAudioBlocked, o
   }
 
   function onEvent(event) {
-    const transcript = transcriptEvents.get(event.type);
+    const transcript = serverSignaling && event.type.startsWith('response.')
+      ? inworldTextEvents.get(event.type)
+      : transcriptEvents.get(event.type);
     if (transcript && typeof event[transcript[2]] === 'string') {
       const [speaker, final, field] = transcript;
       const id = event.item_id ?? event.response_id ?? speaker;
@@ -101,7 +127,7 @@ export function realtime({ audio, onCaption, onState, onError, onAudioBlocked, o
         if (stopped) throw new Error('Session ended.');
         const credentials = await getCredentials(controller.signal);
         if (stopped) throw new Error('Session ended.');
-        peer = new RTCPeerConnection();
+        peer = new RTCPeerConnection({ iceServers: credentials.iceServers ?? [] });
         if (stream) {
           const track = stream.getAudioTracks()[0];
           track.enabled = !muted;
@@ -141,14 +167,21 @@ export function realtime({ audio, onCaption, onState, onError, onAudioBlocked, o
         connected.catch(() => {});
         const offer = await peer.createOffer();
         await peer.setLocalDescription(offer);
-        const answer = await fetch(credentials.url, {
-          method: 'POST',
-          body: peer.localDescription.sdp,
-          headers: { Authorization: 'Bearer ' + credentials.token, 'Content-Type': 'application/sdp' },
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
-        });
-        if (!answer.ok) throw new Error('The voice provider rejected the connection (' + answer.status + ').');
-        await peer.setRemoteDescription({ type: 'answer', sdp: await answer.text() });
+        let answer;
+        if (serverSignaling) {
+          await waitForIce(peer, controller.signal);
+          answer = (await getCredentials(controller.signal, peer.localDescription.sdp)).sdp;
+        } else {
+          const response = await fetch(credentials.url, {
+            method: 'POST',
+            body: peer.localDescription.sdp,
+            headers: { Authorization: 'Bearer ' + credentials.token, 'Content-Type': 'application/sdp' },
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+          });
+          if (!response.ok) throw new Error('The voice provider rejected the connection (' + response.status + ').');
+          answer = await response.text();
+        }
+        await peer.setRemoteDescription({ type: 'answer', sdp: answer });
         await connected;
         if (stopped) throw new Error('Session ended.');
         respond();

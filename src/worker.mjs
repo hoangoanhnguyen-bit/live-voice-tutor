@@ -121,6 +121,54 @@ async function openaiToken(env, lesson) {
   return { token: value, url: 'https://api.openai.com/v1/realtime/calls', scene: lesson.sceneKey };
 }
 
+const inworldBase = 'https://api.inworld.ai/v1/realtime';
+
+async function inworldSession(env, lesson, sdp) {
+  if (!env.INWORLD_API_KEY) return json({ error: 'Inworld is not configured on this server.' }, 503);
+  const headers = { Authorization: 'Basic ' + env.INWORLD_API_KEY };
+  if (sdp === undefined) {
+    const response = await fetch(inworldBase + '/ice-servers', { headers, signal: AbortSignal.timeout(8000) });
+    if (!response.ok) return json({ error: 'Inworld could not prepare the connection (' + response.status + ').' }, 502);
+    const { ice_servers: iceServers } = await response.json();
+    return { iceServers: Array.isArray(iceServers) ? iceServers : [] };
+  }
+
+  if (typeof sdp !== 'string' || sdp.length > 28000 || !sdp.startsWith('v=0')) {
+    return json({ error: 'The WebRTC offer was invalid.' }, 400);
+  }
+
+  const response = await fetch(inworldBase + '/calls', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      sdp,
+      session: {
+        type: 'realtime',
+        model: 'google-ai-studio/gemini-2.5-flash',
+        instructions: lesson.instructions,
+        output_modalities: ['audio', 'text'],
+        max_output_tokens: 256,
+        audio: {
+          input: {
+            transcription: { model: 'inworld/inworld-stt-1' },
+            turn_detection: { type: 'semantic_vad', eagerness: 'medium', create_response: true, interrupt_response: true },
+          },
+          output: { voice: 'Clive', model: 'inworld-tts-2-flash' },
+        },
+        providerData: {
+          memory: { enabled: false },
+          backchannel: { enabled: false },
+        },
+      },
+    }),
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!response.ok) return json({ error: 'Inworld could not start a session (' + response.status + ').' }, 502);
+  const { sdp: answer } = await response.json();
+  if (typeof answer !== 'string' || !answer.startsWith('v=0')) return json({ error: 'Inworld returned an incomplete session.' }, 502);
+  return { sdp: answer, scene: lesson.sceneKey };
+}
+
 const recapModel = 'gpt-5.4-mini';
 const recapSchema = {
   type: 'object',
@@ -198,7 +246,7 @@ export function createWorker(assets) {
         });
       }
       if (url.pathname === '/api/status' && request.method === 'GET') {
-        return json({ passcodeReady: Boolean(env.TUTOR_PASSCODE), providers: { openai: Boolean(env.OPENAI_API_KEY) } });
+        return json({ passcodeReady: Boolean(env.TUTOR_PASSCODE), providers: { openai: Boolean(env.OPENAI_API_KEY), inworld: Boolean(env.INWORLD_API_KEY) } });
       }
       if (!['/api/session', '/api/recap'].includes(url.pathname) || request.method !== 'POST') {
         return new Response('Not found', { status: 404 });
@@ -222,12 +270,13 @@ export function createWorker(assets) {
         }
       }
       if (!await matchesCode(body.passcode, env.TUTOR_PASSCODE)) return json({ error: 'That passcode didn’t match.' }, 401);
-      if (body.provider !== 'openai') return json({ error: 'Choose an available voice service.' }, 400);
+      if (!['openai', 'inworld'].includes(body.provider)) return json({ error: 'Choose an available voice service.' }, 400);
       const lesson = lessonFrom(body, choices, assets['/tutor.txt']);
       if (!lesson) return json({ error: 'Check the tutor, level, explanation language and scene.' }, 400);
       try {
-        const result = await openaiToken(env, lesson);
+        const result = body.provider === 'inworld' ? await inworldSession(env, lesson, body.sdp) : await openaiToken(env, lesson);
         if (result instanceof Response) return result;
+        if (!result.scene) return json(result);
         return json({ ...result, recapTicket: await recapTicket(env, body), maxDurationMs: lessonLimit });
       } catch {
         return json({ error: 'The voice service could not be reached.' }, 502);
