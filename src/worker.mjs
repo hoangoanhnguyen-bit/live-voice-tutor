@@ -1,4 +1,59 @@
 const OPENAI_MODEL = 'gpt-realtime-2.1';
+const encoder = new TextEncoder();
+const lessonLimit = 10 * 60 * 1000;
+const requestLimit = 48 * 1024;
+
+async function readBody(request) {
+  const reader = request.body?.getReader();
+  if (!reader || !request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
+    throw new Error('Expected a JSON request.');
+  }
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > requestLimit) {
+      await reader.cancel();
+      throw new RangeError('This request is too large.');
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  return JSON.parse(text + decoder.decode());
+}
+
+async function matchesCode(given, expected) {
+  if (typeof given !== 'string' || given.length > 256) return false;
+  const [a, b] = await Promise.all([given, expected].map(async (text) =>
+    new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(text))),
+  ));
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+function recapSigningKey(env) {
+  return crypto.subtle.importKey('raw', encoder.encode(env.OPENAI_API_KEY), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+}
+
+async function recapTicket(env, body) {
+  if (!env.OPENAI_API_KEY) return null;
+  const payload = [Date.now() + lessonLimit + 2 * 60 * 1000, body.language, body.explanation, crypto.randomUUID()].join('.');
+  const signature = await crypto.subtle.sign('HMAC', await recapSigningKey(env), encoder.encode(payload));
+  return payload + '.' + [...new Uint8Array(signature)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function validRecapTicket(env, body) {
+  if (!env.OPENAI_API_KEY || typeof body.ticket !== 'string' || body.ticket.length > 150) return false;
+  const match = /^(\d{13})\.([a-z]{2})\.([a-z]{2})\.([a-f0-9-]{36})\.([a-f0-9]{64})$/.exec(body.ticket);
+  if (!match || Number(match[1]) < Date.now() || match[2] !== body.language || match[3] !== body.explanation) return false;
+  const signature = Uint8Array.from(match[5].match(/../g), (hex) => parseInt(hex, 16));
+  const payload = body.ticket.slice(0, -(1 + match[5].length));
+  return crypto.subtle.verify('HMAC', await recapSigningKey(env), signature, encoder.encode(payload));
+}
+
 const contentTypes = {
   '/': 'text/html; charset=utf-8',
   '/app.mjs': 'text/javascript; charset=utf-8',
@@ -63,7 +118,7 @@ async function openaiToken(env, lesson) {
   if (!upstream.ok) return json({ error: 'OpenAI could not start a session (' + upstream.status + ').' }, 502);
   const { value } = await upstream.json();
   if (!value) return json({ error: 'OpenAI returned an incomplete session.' }, 502);
-  return json({ token: value, url: 'https://api.openai.com/v1/realtime/calls', scene: lesson.sceneKey });
+  return { token: value, url: 'https://api.openai.com/v1/realtime/calls', scene: lesson.sceneKey };
 }
 
 const recapModel = 'gpt-5.4-mini';
@@ -134,22 +189,46 @@ export function createWorker(assets) {
       const url = new URL(request.url);
       if (request.method === 'GET' && Object.hasOwn(contentTypes, url.pathname)) {
         return new Response(assets[url.pathname], {
-          headers: { 'content-type': contentTypes[url.pathname], 'cache-control': 'no-store' },
+          headers: { 'content-type': contentTypes[url.pathname],
+            'cache-control': 'no-store',
+            'referrer-policy': 'no-referrer',
+            'x-content-type-options': 'nosniff',
+            'permissions-policy': 'microphone=(self), camera=(), geolocation=()',
+            'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.openai.com; media-src 'self' blob:; base-uri 'none'; form-action 'self'", },
         });
       }
-      if (!['/api/session', '/api/recap'].includes(url.pathname) || request.method !== 'POST') return new Response('Not found', { status: 404 });
+      if (url.pathname === '/api/status' && request.method === 'GET') {
+        return json({ passcodeReady: Boolean(env.TUTOR_PASSCODE), providers: { openai: Boolean(env.OPENAI_API_KEY) } });
+      }
+      if (!['/api/session', '/api/recap'].includes(url.pathname) || request.method !== 'POST') {
+        return new Response('Not found', { status: 404 });
+      }
       if (request.headers.get('origin') !== url.origin) return json({ error: 'Unexpected request origin.' }, 403);
       let body;
-      try { body = await request.json(); } catch { return json({ error: 'Invalid lesson request.' }, 400); }
-      if (url.pathname === '/api/recap' && body) {
-        try { return await makeRecap(env, body, choices); }
-        catch { return json({ error: 'The recap service could not be reached.' }, 502); }
+      try { body = await readBody(request); }
+      catch (error) {
+        return json({ error: error instanceof RangeError ? 'This request is too large.' : 'Invalid lesson request.' },
+          error instanceof RangeError ? 413 : 400);
       }
-      if (!body || body.provider !== 'openai') return json({ error: 'Choose an available voice service.' }, 400);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'Invalid lesson request.' }, 400);
+      if (!env.TUTOR_PASSCODE) return json({ error: 'The shared passcode is not configured on this server.' }, 503);
+
+      if (url.pathname === '/api/recap') {
+        try {
+          if (!await validRecapTicket(env, body)) return json({ error: 'This lesson’s recap access has ended.' }, 401);
+          return await makeRecap(env, body, choices);
+        } catch {
+          return json({ error: 'The recap service could not be reached.' }, 502);
+        }
+      }
+      if (!await matchesCode(body.passcode, env.TUTOR_PASSCODE)) return json({ error: 'That passcode didn’t match.' }, 401);
+      if (body.provider !== 'openai') return json({ error: 'Choose an available voice service.' }, 400);
       const lesson = lessonFrom(body, choices, assets['/tutor.txt']);
       if (!lesson) return json({ error: 'Check the tutor, level, explanation language and scene.' }, 400);
       try {
-        return await openaiToken(env, lesson);
+        const result = await openaiToken(env, lesson);
+        if (result instanceof Response) return result;
+        return json({ ...result, recapTicket: await recapTicket(env, body), maxDurationMs: lessonLimit });
       } catch {
         return json({ error: 'The voice service could not be reached.' }, 502);
       }

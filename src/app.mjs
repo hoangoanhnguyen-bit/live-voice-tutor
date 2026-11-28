@@ -83,7 +83,16 @@ function caption(session, { id, speaker, text, final }) {
 function tick() {
   const session = active;
   if (!session?.startedAt) return;
-  const elapsed = Math.floor((Date.now() - session.startedAt) / 1000);
+  const now = Date.now();
+  if (now >= session.deadline) {
+    end('Your ten-minute session ended.');
+    return;
+  }
+  const elapsed = Math.floor((now - session.startedAt) / 1000);
+  if (!session.wrapping && elapsed >= 165) {
+    session.wrapping = true;
+    send('[Lesson timing: about three minutes have passed. Please wrap up this scene warmly with one small success.]', '');
+  }
   const count = Math.floor(elapsed / 60) + ':' + String(elapsed % 60).padStart(2, '0');
   if (element('timer').textContent !== count) element('timer').textContent = count;
 }
@@ -94,7 +103,7 @@ function setTalking(held) {
   session.held = holdToTalk.checked && held;
   session.adapter.setMuted(holdToTalk.checked && !session.held);
   talk.setAttribute('aria-pressed', String(session.held));
-  talk.textContent = session.held ? 'Recording your turn…' : 'Hold to speak';
+  talk.textContent = session.held ? 'Microphone on…' : 'Hold to speak';
 }
 
 function showSetup(status = '') {
@@ -122,6 +131,10 @@ async function showRecap(session, status) {
     return;
   }
 
+  if (!session.recapTicket) {
+    message.textContent = status || 'Recaps are unavailable on this server.';
+    return;
+  }
   const controller = new AbortController();
   recapRequest = controller;
   message.textContent = 'Making your recap…';
@@ -133,6 +146,7 @@ async function showRecap(session, status) {
         language: session.selection.language,
         explanation: session.selection.explanation,
         captions: entries,
+        ticket: session.recapTicket,
       }),
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(22000)]),
     });
@@ -175,6 +189,10 @@ function end(status = '', showSummary = true) {
 function send(text, shown = text) {
   const session = active;
   if (!session?.ready) return false;
+  if (Date.now() >= session.deadline) {
+    end('Your ten-minute session ended.');
+    return false;
+  }
   try {
     session.adapter.sendLine(text);
     if (shown) caption(session, { id: crypto.randomUUID(), speaker: 'you', text: shown, final: true });
@@ -189,7 +207,7 @@ function send(text, shown = text) {
 element('settings').onsubmit = async (event) => {
   event.preventDefault();
   if (active) return;
-  const selection = Object.fromEntries(new FormData(event.currentTarget));
+  const { passcode, ...selection } = Object.fromEntries(new FormData(event.currentTarget));
   const session = { selection, mic: !element('no-mic').checked, captions: new Map(), state: 'connecting' };
   active = session;
   element('start').disabled = true;
@@ -225,12 +243,15 @@ element('settings').onsubmit = async (event) => {
       const response = await fetch('/api/session', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(selection),
+        body: JSON.stringify({ ...selection, passcode }),
         signal: AbortSignal.any([signal, AbortSignal.timeout(16000)]),
       });
       const credentials = await response.json();
       if (!response.ok) throw new Error(credentials.error);
+      session.recapTicket = credentials.recapTicket;
+      session.duration = credentials.maxDurationMs;
       if (active === session) {
+        element('passcode').value = '';
         element('lesson-meta').textContent = options.scenes[credentials.scene].label + ' · ' + options.levels[selection.level].label;
       }
       return credentials;
@@ -238,6 +259,7 @@ element('settings').onsubmit = async (event) => {
     if (active !== session) return;
     session.ready = true;
     session.startedAt = Date.now();
+    session.deadline = session.startedAt + session.duration;
     session.clock = setInterval(tick, 300);
     element('typed').hidden = false;
     element('voice-controls').hidden = false;
@@ -293,6 +315,11 @@ talk.onkeyup = (event) => {
   setTalking(false);
 };
 window.addEventListener('blur', () => setTalking(false));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) setTalking(false);
+  tick();
+});
+document.addEventListener('freeze', () => { if (active) end('The browser paused this lesson.'); });
 element('again').onclick = () => {
   recapRequest?.abort();
   element('recap-content').replaceChildren();
@@ -304,9 +331,13 @@ window.addEventListener('pagehide', () => {
 });
 
 try {
-  const response = await fetch('/lessons.json');
-  if (!response.ok) throw new Error();
-  options = await response.json();
+  const [lessons, runtime] = await Promise.all([fetch('/lessons.json'), fetch('/api/status')]);
+  if (!lessons.ok || !runtime.ok) throw new Error();
+  options = await lessons.json();
+  const configured = await runtime.json();
+  if (!configured.passcodeReady || !configured.providers.openai) {
+    element('setup-status').textContent = 'Voice setup is pending. The site owner needs to add the OpenAI key and shared passcode.';
+  }
   selectOptions('language', options.languages, 'zh');
   selectOptions('level', options.levels, 'starter');
   selectOptions('explanation', options.explanations, 'en');

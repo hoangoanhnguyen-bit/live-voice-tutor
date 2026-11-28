@@ -6,7 +6,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "node --env-file-if-exists=.env.local scripts/dev.mjs",
+    "dev": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs"
   },
   "dependencies": {
