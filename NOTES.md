@@ -4,7 +4,15 @@
 
 The app built for ChatGPT Sites. The first private release and the passcode-protected release served on the live URL. The app rejected bad passcodes and recap requests without a valid lesson, and the setup screen fit a 390-pixel phone width. I checked that the pinyin module, as served by the app, turns 你好 into nǐ hǎo.
 
-The OpenAI, Inworld, and ElevenLabs voice paths are implemented. At this checkpoint, provider credentials are pending, so I have no measured reply times or listening results for Mandarin, French, or Spanish. The target is roughly one second from a completed learner turn to tutor audio. The microphone and video demonstration need a working voice session first.
+I sent one real typed café turn in each language. The replies had audible audio and matching tutor captions. The Mandarin turns used Simplified Chinese in the captions. One OpenAI Mandarin recap returned five phrases, and the demo's recap returned four. These short tests cover basic responses. The microphone and pronunciation still need a live test.
+
+| Service | Mandarin | French | Spanish |
+| --- | --- | --- | --- |
+| OpenAI | 0.76 s | 0.86 s | 0.92 s |
+| Inworld | 0.69 s | 0.85 s | 0.69 s |
+| ElevenLabs | Awaiting a configured agent | Awaiting a configured agent | Awaiting a configured agent |
+
+These times measure sending the typed line to receiving audible tutor audio on the Mac. An additional Mandarin OpenAI take took 1.07 seconds. The initial greeting took about 3.3–4.3 seconds including the connection setup. The 31-second demo uses real tutor audio and selected captions from the typed Mandarin session.
 
 ## What a minute might cost
 
@@ -18,6 +26,6 @@ These are rough USD prices from the providers, checked on 28 November. They excl
 
 ## What was tricky
 
-Running directly in the browser makes it easy to stream audio without an audio server. OpenAI issues a one-minute credential to start the call. Inworld’s documented browser token lasts hours, so the Site exchanges the WebRTC connection details and the browser still carries audio directly. ElevenLabs needs a private agent with audio saving turned off, short history retention, and a ten-minute setting. Its SDK asks for the microphone even if the learner intends to type.
+Running directly in the browser makes it easy to stream audio without an audio server. OpenAI issues a one-minute credential to start the call. Inworld’s documented browser token lasts hours, so the Site exchanges the WebRTC connection details and the browser still carries audio directly. The first Inworld reply failed with the older model in one documentation example. Its current default, Gemini 3.1 Flash-Lite at the time of the test, worked with Realtime TTS-2 Flash and Inworld’s spoken greeting event. ElevenLabs needs a private agent with audio saving turned off, short history retention, and a ten-minute setting. Its SDK asks for the microphone even if the learner intends to type.
 
 The ten-minute limit for OpenAI and Inworld runs in the app. A custom client with a valid passcode could bypass that browser timer. Next time I’d test server-side call termination and provider spending limits before distributing a public link, then measure first audible response and try a short real microphone exchange in each language.
